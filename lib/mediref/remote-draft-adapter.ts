@@ -46,6 +46,27 @@ export function encodeRemotePayload(value: Json) {
 
 // Decode only the plain-data result types used by these two remote operations.
 // Unsupported tagged objects or malformed references fail closed.
+// Structure only (no values) for diagnosing rejected MediRef replies: names are
+// filtered to plain identifiers so patient data can never reach the logs.
+export function describeRemoteReply(httpStatus: number, contentType: string | undefined, raw: string) {
+  const names = (value: unknown) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.entries(value).filter(([key]) => /^[A-Za-z_]{1,40}$/.test(key)).slice(0, 20)
+      .map(([key, child]) => `${key}:${child === null ? "null" : Array.isArray(child) ? "array" : typeof child}`) : [];
+  const shape: Record<string, unknown> = { httpStatus, json: Boolean(contentType?.toLowerCase().includes("application/json")) };
+  try {
+    if (Buffer.byteLength(raw) > 256 * 1024) return { ...shape, tooLarge: true };
+    const outer: unknown = JSON.parse(raw);
+    shape.envelope = names(outer);
+    const result = (outer as Record<string, unknown>)?.result;
+    if (typeof result === "string") {
+      const wire: unknown = JSON.parse(result);
+      shape.wireKind = Array.isArray(wire) ? "array" : typeof wire;
+      if (Array.isArray(wire)) shape.result = names(wire[0]);
+    }
+  } catch { shape.parseFailed = true; }
+  return shape;
+}
+
 export function decodeRemoteResult(raw: string): unknown {
   if (Buffer.byteLength(raw) > 256 * 1024) throw new Error("Invalid remote response.");
   const outer: unknown = JSON.parse(raw);
@@ -229,6 +250,11 @@ export async function prepareRemoteDraft(options: {
         data: { payload: encodeRemotePayload(payload), refreshes: [] }, timeout, maxRedirects: 0,
       });
       try { return { value: await readRemoteResponse(response), status: response.status() }; }
+      catch (error) {
+        const raw = await response.text().catch(() => "");
+        log("[MediRef remote] reply_rejected", describeRemoteReply(response.status(), response.headers()["content-type"], raw));
+        throw error;
+      }
       finally { await response.dispose(); }
     };
     stage = "location_lookup";

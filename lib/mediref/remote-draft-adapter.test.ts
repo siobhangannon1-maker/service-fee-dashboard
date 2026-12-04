@@ -7,7 +7,7 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import type { APIRequestContext, APIResponse, Page } from "playwright";
-import { activeLocationIdFromPageData, buildPatientDraft, buildFileMetadata, decodeRemoteResult, draftIdFromComposeUrl, encodeRemotePayload, flattenRemotePayload, makeUploadIdentity, MedirefRemoteDraftError, prepareRemoteDraft, prepareRemoteDraftWithBrowser } from "./remote-draft-adapter";
+import { activeLocationIdFromPageData, describeRemoteReply, buildPatientDraft, buildFileMetadata, decodeRemoteResult, draftIdFromComposeUrl, encodeRemotePayload, flattenRemotePayload, makeUploadIdentity, MedirefRemoteDraftError, prepareRemoteDraft, prepareRemoteDraftWithBrowser } from "./remote-draft-adapter";
 
 const patient = { firstName: "Fixture", lastName: "Patient", dob: "1990-06-09" };
 const draftId = "fixturecurrentdraft";
@@ -382,4 +382,15 @@ test("shared identity matching uses key, tolerates omitted persisted uploadId an
  assert.equal(matches([{key:"private-key",s3key:"other"}],expected),false);
  assert.equal(matches([{originalName:"same.pdf"}],expected),false);
  assert.equal(matches([{key:"private-key"}], [...expected,...expected]),false);
+});
+
+test("rejected reply diagnostics show structure only, never values", () => {
+  const raw = JSON.stringify({ type: "result", result: JSON.stringify([{ success: 1, error: 2, "Jane Citizen": 3 }, true, "PRIVATE-NAME 1970-01-01", 4]) });
+  const shape = describeRemoteReply(200, "application/json", raw);
+  const text = JSON.stringify(shape);
+  assert.deepEqual(shape.result, ["success:number", "error:number"]);
+  assert.deepEqual(shape.envelope, ["type:string", "result:string"]);
+  for (const value of ["PRIVATE-NAME", "1970", "Jane", "Citizen"]) assert.ok(!text.includes(value));
+  assert.equal(describeRemoteReply(500, "text/html", "<html>Jane</html>").parseFailed, true);
+  assert.ok(!JSON.stringify(describeRemoteReply(500, "text/html", "<html>Jane</html>")).includes("Jane"));
 });
