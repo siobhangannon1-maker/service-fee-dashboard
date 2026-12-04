@@ -72,9 +72,14 @@ export function decodeRemoteResult(raw: string): unknown {
   const outer: unknown = JSON.parse(raw);
   if (!outer || Array.isArray(outer) || typeof outer !== "object") throw new Error("Invalid remote response.");
   const envelope = outer as Record<string, unknown>;
-  if ((envelope.type !== undefined && envelope.type !== "result") || "error" in envelope || typeof envelope.result !== "string") throw new Error("Invalid remote response.");
-  const wire: unknown = JSON.parse(envelope.result);
-  if (wire === -1 && envelope.type === "result") return undefined;
+  // MediRef's Dec 2026 SvelteKit replies to commands with {type, data}: data is a
+  // devalue string whose root object holds the command's return value under "_"
+  // (the browser reads it the same way). Older replies used {type, result}.
+  const current = typeof envelope.data === "string" && !("result" in envelope);
+  if (envelope.type === "error" || "error" in envelope || (!current && envelope.type !== undefined && envelope.type !== "result") ||
+    typeof (current ? envelope.data : envelope.result) !== "string") throw new Error("Invalid remote response.");
+  const wire: unknown = JSON.parse((current ? envelope.data : envelope.result) as string);
+  if (wire === -1 && !current && envelope.type === "result") return undefined;
   if (!Array.isArray(wire) || wire.length === 0 || wire.length > 10000) throw new Error("Invalid remote response.");
   const active = new Set<number>(); const decoded = new Map<number, unknown>();
   const resolve = (ref: unknown, depth = 0): unknown => {
@@ -86,7 +91,9 @@ export function decodeRemoteResult(raw: string): unknown {
     const value = Array.isArray(item) ? item.map(child => resolve(child, depth + 1)) : item !== null && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([key, child]) => [key, resolve(child, depth + 1)])) : item;
     active.delete(ref); decoded.set(ref, value); return value;
   };
-  const result = resolve(0);
+  const root = resolve(0);
+  if (current && (!root || typeof root !== "object" || Array.isArray(root) || !("_" in root))) throw new Error("Invalid remote response.");
+  const result = current ? (root as Record<string, unknown>)._ : root;
   if (result === false || (result && typeof result === "object" && ("error" in result || "errors" in result || ("success" in result && result.success !== true && result.success !== 1) || ("ok" in result && result.ok !== true && result.ok !== 1)))) throw new Error("Remote operation rejected.");
   return result;
 }

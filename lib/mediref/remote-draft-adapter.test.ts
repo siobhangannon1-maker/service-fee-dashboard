@@ -15,7 +15,8 @@ const signed = "https://storage.invalid/private.pdf?signature=PRIVATE";
 const response = (value: unknown, status = 200, raw?: string): APIResponse => ({
   ok: () => status >= 200 && status < 300, status: () => status,
   headers: () => ({ "content-type": "application/json" }),
-  text: async () => raw ?? JSON.stringify({ type: "result", result: JSON.stringify(flattenRemotePayload(value as never)) }),
+  // MediRef's current (Dec 2026) command reply: {type, data}, return value under "_".
+  text: async () => raw ?? JSON.stringify({ type: "result", data: JSON.stringify(flattenRemotePayload({ _: value } as never)) }),
   dispose: async () => undefined,
 }) as unknown as APIResponse;
 
@@ -393,4 +394,15 @@ test("rejected reply diagnostics show structure only, never values", () => {
   for (const value of ["PRIVATE-NAME", "1970", "Jane", "Citizen"]) assert.ok(!text.includes(value));
   assert.equal(describeRemoteReply(500, "text/html", "<html>Jane</html>").parseFailed, true);
   assert.ok(!JSON.stringify(describeRemoteReply(500, "text/html", "<html>Jane</html>")).includes("Jane"));
+});
+
+test("current MediRef command replies: value under _ is returned; failures are still rejected", () => {
+  const reply = (root: unknown, type = "result") => JSON.stringify({ type, data: JSON.stringify(flattenRemotePayload(root as never)) });
+  assert.deepEqual(decodeRemoteResult(reply({ _: { success: true, isInitialSave: true } })), { success: true, isInitialSave: true });
+  assert.equal(decodeRemoteResult(reply({ _: "https://storage.invalid/upload" })), "https://storage.invalid/upload");
+  for (const raw of [
+    reply({ _: { success: false } }), reply({ _: { error: "x" } }), reply({ _: false }), reply({ notTheResult: true }),
+    reply({ _: { success: true } }, "error"), JSON.stringify({ type: "error", status: 400, error: "x" }),
+    JSON.stringify({ type: "result", data: 5 }), JSON.stringify({ type: "result", data: JSON.stringify(flattenRemotePayload({ _: true } as never)), error: "x" }),
+  ]) assert.throws(() => decodeRemoteResult(raw), raw);
 });
