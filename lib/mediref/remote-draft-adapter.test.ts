@@ -7,7 +7,7 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import type { APIRequestContext, APIResponse, Page } from "playwright";
-import { buildPatientDraft, buildFileMetadata, decodeRemoteResult, draftIdFromComposeUrl, encodeRemotePayload, flattenRemotePayload, makeUploadIdentity, MedirefRemoteDraftError, prepareRemoteDraft, prepareRemoteDraftWithBrowser } from "./remote-draft-adapter";
+import { activeLocationIdFromPageData, buildPatientDraft, buildFileMetadata, decodeRemoteResult, draftIdFromComposeUrl, encodeRemotePayload, flattenRemotePayload, makeUploadIdentity, MedirefRemoteDraftError, prepareRemoteDraft, prepareRemoteDraftWithBrowser } from "./remote-draft-adapter";
 
 const patient = { firstName: "Fixture", lastName: "Patient", dob: "1990-06-09" };
 const draftId = "fixturecurrentdraft";
@@ -22,9 +22,11 @@ const response = (value: unknown, status = 200, raw?: string): APIResponse => ({
 function pageResponse(url: string, id: string, files: Array<Record<string, unknown>>): APIResponse {
   // Live persisted records expose key and basic metadata, not uploadId/progress.
   const persisted = files.map(({ key, originalName, customName, ext, type, size }) => ({key, originalName, customName, ext, type, size}));
-  const raw = JSON.stringify({type:"data",nodes:[{type:"skip"},{type:"data",data:flattenRemotePayload({draft:{s3uuid:id,files:persisted}} as never)}]});
+  const raw = JSON.stringify({type:"data",nodes:[{type:"data",data:flattenRemotePayload({activeLocation:{_id:locationId,name:"Fixture Practice"}} as never)},{type:"data",data:flattenRemotePayload({draft:{s3uuid:id,files:persisted}} as never)}]});
   return {...response(null), url:()=>url, body:async()=>Buffer.from(raw)} as APIResponse;
 }
+const locationId = "fixturelocation01";
+function rawPage(nodes: unknown[]) { return JSON.stringify({ type: "data", nodes }); }
 
 function fixture(failure?: string) {
   const calls: Array<{ method: string; url: string; data: unknown }> = [];
@@ -33,8 +35,9 @@ function fixture(failure?: string) {
   const request = {
     get: async (url: string) => {
       reads.push(url);
-      const saved = calls.filter(c => c.url.endsWith("saveDraft")).at(-1)!.data as {s3uuid:string;files:Array<Record<string,unknown>>};
-      return pageResponse(url, saved.s3uuid, saved.files);
+      if (failure === "noLocation") return {...response(null), url:()=>url, body:async()=>Buffer.from(rawPage([{type:"data",data:flattenRemotePayload({draft:{s3uuid:draftId,files:[]}} as never)}]))} as APIResponse;
+      const saved = calls.filter(c => c.url.endsWith("saveDraft")).at(-1)?.data as {s3uuid:string;files:Array<Record<string,unknown>>} | undefined;
+      return pageResponse(url, saved?.s3uuid ?? draftId, saved?.files ?? []);
     },
     post: async (url: string, options: { data: { payload: string }; maxRedirects: number }) => {
       assert.equal(options.maxRedirects, 0);
@@ -114,7 +117,11 @@ test("successful patient save, upload and final file save happen in order, with 
   const output = JSON.stringify(f.logs);
   for (const value of [patient.firstName, patient.dob, draftId, signed, "private-fixture.pdf", params.key, params.key.split("/")[0]]) assert.ok(!output.includes(value));
   assert.equal(f.logs.length, 14);
-  assert.equal(f.reads.length, 1);
+  assert.equal(f.reads.length, 2);
+  // MediRef rejects saves without the active practice location.
+  assert.equal((f.calls[0].data as { expectedLocationId?: string }).expectedLocationId, locationId);
+  assert.equal((f.calls[3].data as { expectedLocationId?: string }).expectedLocationId, locationId);
+  assert.ok(!output.includes(locationId));
   assert.deepEqual(f.logs.find(log => (log as unknown[])[0] === "[MediRef remote] attachment_metadata_ready"), ["[MediRef remote] attachment_metadata_ready", { attachmentCount: 1, allStructurallyComplete: true }]);
 });
 
@@ -125,6 +132,20 @@ for (const [failure, count, stage] of [["patientSave", 1, "patient_save_started"
     assert.equal(f.calls.length, count); assert.ok(!JSON.stringify(f.logs).includes("draft_prepared"));
   });
 }
+
+test("missing active location fails before anything is saved", async () => {
+  const f = fixture("noLocation");
+  await assert.rejects(f.run(), (error: unknown) => error instanceof MedirefRemoteDraftError && error.stage === "location_lookup");
+  assert.equal(f.calls.length, 0);
+});
+
+test("active location id is read only when exactly one valid id is present", () => {
+  const node = (v: unknown) => ({ type: "data", data: flattenRemotePayload(v as never) });
+  assert.equal(activeLocationIdFromPageData(rawPage([node({ activeLocation: { _id: "abc123" } }), null, { type: "skip" }])), "abc123");
+  assert.equal(activeLocationIdFromPageData(rawPage([node({ user: { activeLocation: { _id: "abc123" } } }), node({ activeLocation: { _id: "abc123" } })])), "abc123");
+  for (const raw of [rawPage([node({ draft: {} })]), rawPage([node({ activeLocation: null })]), rawPage([node({ activeLocation: { _id: "a" } }), node({ activeLocation: { _id: "b" } })]),
+    rawPage([node({ activeLocation: { _id: "bad id/../" } })]), "<html>login</html>", '{"type":"redirect","location":"/login"}']) assert.equal(activeLocationIdFromPageData(raw), null);
+});
 
 test("invalid patient or PDF fails before any requests", async () => {
   const f = fixture(); await assert.rejects(f.run({ attachments: [{ filename: "fixture.pdf", pdf: Buffer.from("not-pdf") }] }));
@@ -295,7 +316,10 @@ for (const mode of ["delayed", "missing", "wrong_key", "wrong_draft", "no_files"
  test(`persistence ${mode}: only matching same-draft identities permit completion`, async t => {
   t.mock.timers.enable({apis:["Date","setTimeout"],now:100000});
   const f = fixture(); let reads = 0;
+  const locationRead = f.request.get;
   f.request.get = async (url, options) => {
+    // The location lookup happens before any save; only persistence reads are scripted here.
+    if (!f.calls.some(c => c.url.endsWith("saveDraft"))) return locationRead(url, options);
     reads++; assert.equal(String(url),`https://www.mediref.com.au/compose/${draftId}/__data.json`);
     assert.equal(options?.maxRedirects,0); assert.ok((options?.timeout ?? 0) <= 5000);
     if(mode === "timeout") return new Promise(()=>{});
