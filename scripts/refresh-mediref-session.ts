@@ -457,14 +457,16 @@ async function getVisiblePasswordField(page: Page) {
 
 async function clickUsePasswordOptionIfVisible(page: Page, waitMs = 5000) {
   const deadline = Date.now() + waitMs;
-  const name = /^(?:(?:use|enter|log\s?in with)\s+)?password(?:\s+instead)?$/i;
+  const name = /^(?:(?:use|enter|(?:log|sign)\s?in with(?:\s+your)?)\s+)?password(?:\s+instead)?$/i;
   do {
     // Already on the password screen: never click its label or code-login link.
     if (await getVisiblePasswordField(page)) return true;
     const options = [
+      // MediRef's Dec 2026 login: "Sign in with your password instead".
+      page.getByTestId("switch-to-password"),
       page.getByRole("button", { name }),
       page.getByRole("link", { name }),
-      page.getByText(/^(?:use password|enter password|login with password|log in with password)$/i),
+      page.getByText(/^(?:use password|enter password|login with password|log in with password|sign in with your password instead)$/i),
     ];
     for (const candidates of options) {
       for (const option of await candidates.all()) {
@@ -541,6 +543,7 @@ async function fillPracticeLoginIfCredentialsAvailable(page: Page) {
     await passwordFieldBeforeEmail.fill(password);
 
     const submitted = await clickFirstVisible(page, [
+      '[data-testid="password-submit"]',
       'button:has-text("Sign in")',
       'button:has-text("Login")',
       'button:has-text("Log in")',
@@ -620,6 +623,7 @@ async function fillPracticeLoginIfCredentialsAvailable(page: Page) {
   await passwordField.fill(password);
 
   const submitted = await clickFirstVisible(page, [
+    '[data-testid="password-submit"]',
     'button:has-text("Sign in")',
     'button:has-text("Login")',
     'button:has-text("Log in")',
