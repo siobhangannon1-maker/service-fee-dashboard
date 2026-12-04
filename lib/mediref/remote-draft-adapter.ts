@@ -1,4 +1,4 @@
-import { inspectPersistedDraft, limit as pageDataLimit } from "./persisted-draft";
+import { decodeTable, inspectPersistedDraft, limit as pageDataLimit, object as isRecord } from "./persisted-draft";
 import { randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -112,6 +112,48 @@ function validatePdfAttachment(attachment: PdfAttachment) {
   if (!attachment.filename || path.basename(attachment.filename) !== attachment.filename || !/\.pdf$/i.test(attachment.filename) || !Buffer.isBuffer(attachment.pdf) || attachment.pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("Invalid PDF.");
 }
 
+// MediRef (Dec 2026) added practice locations: its Compose page sends the active
+// location's _id as expectedLocationId with every saveDraft and the server rejects
+// saves without it. Read it from the same Compose page data the browser loads.
+// Fail closed unless exactly one active location id is present.
+export function activeLocationIdFromPageData(raw: string): string | null {
+  try {
+    if (Buffer.byteLength(raw) > pageDataLimit) return null;
+    const outer: unknown = JSON.parse(raw);
+    if (!isRecord(outer) || outer.type !== "data" || !Array.isArray(outer.nodes)) return null;
+    const ids = new Set<string>();
+    let visited = 0;
+    const walk = (value: unknown, depth = 0) => {
+      if (++visited > 20000 || depth > 40) throw new Error("bounds");
+      if (Array.isArray(value)) { value.forEach(v => walk(v, depth + 1)); return; }
+      if (!isRecord(value)) return;
+      for (const [key, child] of Object.entries(value)) {
+        if (key === "activeLocation" && isRecord(child) && typeof child._id === "string") ids.add(child._id);
+        walk(child, depth + 1);
+      }
+    };
+    for (const node of outer.nodes) {
+      if (!isRecord(node) || node.type !== "data") continue;
+      walk(decodeTable(node.data));
+    }
+    const [id] = [...ids];
+    return ids.size === 1 && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null;
+  } catch { return null; }
+}
+
+async function readActiveLocationId(request: Pick<APIRequestContext, "get">, draftId: string) {
+  const url = `${origin}/compose/${draftId}/__data.json`;
+  const response = await request.get(url, { headers: { accept: "application/json", "cache-control": "no-cache" }, timeout, maxRedirects: 0 });
+  try {
+    if (!response.ok() || (response.headers()["content-type"] ?? "").split(";")[0].trim().toLowerCase() !== "application/json") throw new Error("Location unavailable.");
+    const body = await response.body();
+    if (body.length > pageDataLimit) throw new Error("Location unavailable.");
+    const id = activeLocationIdFromPageData(body.toString("utf8"));
+    if (!id) throw new Error("Location unavailable.");
+    return id;
+  } finally { await response.dispose().catch(() => undefined); }
+}
+
 // Only GET is repeated. The overall deadline includes response/body inspection.
 const persistenceDeadlineMs = 10_000;
 const persistenceCadenceMs = 500;
@@ -189,8 +231,10 @@ export async function prepareRemoteDraft(options: {
       try { return { value: await readRemoteResponse(response), status: response.status() }; }
       finally { await response.dispose(); }
     };
+    stage = "location_lookup";
+    const expectedLocationId = await readActiveLocationId(options.request, options.s3uuid);
     emit("draft_ready"); emit("patient_save_started");
-    const patientSave = await post(saveRoute, draft); emit("patient_saved", patientSave.status);
+    const patientSave = await post(saveRoute, { ...draft, expectedLocationId }); emit("patient_saved", patientSave.status);
     const usedUploadIds = new Set<string>();
     for (const [index, attachment] of options.attachments.entries()) {
       attachmentIndex = index;
@@ -224,7 +268,7 @@ export async function prepareRemoteDraft(options: {
     log("[MediRef remote] attachment_metadata_ready", { attachmentCount, allStructurallyComplete });
     if (!allStructurallyComplete) throw new Error("Incomplete attachment metadata.");
     emit("attachment_save_started");
-    const attachmentSave = await post(saveRoute, draft); emit("attachment_saved", attachmentSave.status);
+    const attachmentSave = await post(saveRoute, { ...draft, expectedLocationId }); emit("attachment_saved", attachmentSave.status);
     stage = "attachment_persistence_verification";
     await verifyPersistence(options.request, options.s3uuid, draft.files, log);
     emit("draft_prepared");
