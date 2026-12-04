@@ -96,6 +96,39 @@ test("MediRef password-first login and MFA fallback with local browser fixtures"
         } finally { await page.close(); }
       });
     }
+    await t.test("current MediRef screens: switch-to-password, then the real submit not the code switch", async () => {
+      const page = await browser.newPage();
+      try {
+        await page.setContent('<main id="screen"><input type="email"><button>Continue</button></main>');
+        await page.evaluate("globalThis.__name = (value) => value");
+        await page.evaluate(() => {
+          const screen = document.getElementById("screen")!;
+          const password = () => {
+            screen.innerHTML = '<input type="password" autocomplete="current-password">' +
+              '<button type="button" data-testid="switch-to-otp">Sign in with a code instead</button>' +
+              '<button type="submit" data-testid="password-submit">Sign in</button>';
+            (screen.querySelector('[data-testid="switch-to-otp"]') as HTMLButtonElement).onclick = () => {
+              screen.innerHTML = '<div data-switched-to-code="true"></div>';
+            };
+            (screen.querySelector('[data-testid="password-submit"]') as HTMLButtonElement).onclick = () => {
+              if ((screen.querySelector("input") as HTMLInputElement).value === "PRIVATE-PASSWORD") screen.innerHTML = '<div data-authenticated="true"></div>';
+            };
+          };
+          screen.querySelector("button")!.onclick = () => {
+            screen.innerHTML = '<input name="code" inputmode="numeric"><p>Enter verification code</p>' +
+              '<button type="button" data-testid="switch-to-password">Sign in with your password instead</button>';
+            (screen.querySelector("button") as HTMLButtonElement).onclick = password;
+          };
+        });
+        const h = await harness(page);
+        await h.helpers.iteration(page);
+        assert.equal(await page.locator("[data-authenticated]").count(), 1);
+        assert.equal(h.mfa(), 0);
+        const logs = h.logs.join("\n");
+        assert.ok(logs.includes("password_option_clicked") && logs.includes("password_submitted"));
+        assert.ok(!logs.includes("PRIVATE-PASSWORD") && !logs.includes("private@example.invalid"));
+      } finally { await page.close(); }
+    });
     await t.test("password entry failure does not expose credentials through worker errors", async () => {
       const page = await browser.newPage();
       try {
