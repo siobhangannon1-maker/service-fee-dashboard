@@ -13,7 +13,7 @@ console.log(`[MediRef] DOB implementation version: ${MEDIREF_DOB_IMPLEMENTATION_
 
 dotenv.config({ path: ".env.local" });
 
-const MEDIREF_BASE_URL = "https://www.mediref.com.au";
+const MEDIREF_BASE_URL = "https://mediref.com.au";
 const PROFILE_ROOT = path.join(process.cwd(), "mediref-browser-profiles");
 
 const HEADLESS =
