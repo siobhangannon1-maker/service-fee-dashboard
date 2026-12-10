@@ -89,8 +89,8 @@ test("key uses validated historical constant and a fresh 24-character suffix", a
 });
 
 test("only current trusted Compose URL supplies identity; no new ID is invented", () => {
-  assert.equal(draftIdFromComposeUrl(`https://www.mediref.com.au/compose/${draftId}`), draftId);
-  for (const url of ["https://www.mediref.com.au/compose", "https://other.invalid/compose/draft", "https://www.mediref.com.au/login"]) assert.equal(draftIdFromComposeUrl(url), null);
+  assert.equal(draftIdFromComposeUrl(`https://mediref.com.au/compose/${draftId}`), draftId);
+  for (const url of ["https://mediref.com.au/compose", "https://other.invalid/compose/draft", "https://mediref.com.au/login"]) assert.equal(draftIdFromComposeUrl(url), null);
 });
 
 test("remote decoder resolves success references and rejects error/malformed envelopes", () => {
@@ -186,8 +186,8 @@ test("browser adapter reuses authenticated context and preserves Compose identit
       post: async (...args: Parameters<typeof base.request.post>) => { posts++; return base.request.post(...args); },
     };
     const page = {
-      waitForURL: async (predicate: (url: URL) => boolean) => { assert.equal(predicate(new URL(`https://www.mediref.com.au/compose/${draftId}`)), true); },
-      url: () => `https://www.mediref.com.au/compose/${draftId}`,
+      waitForURL: async (predicate: (url: URL) => boolean) => { assert.equal(predicate(new URL(`https://mediref.com.au/compose/${draftId}`)), true); },
+      url: () => `https://mediref.com.au/compose/${draftId}`,
       context: () => ({ request }),
     } as unknown as Page;
     const open = async () => { opens++; };
@@ -299,7 +299,7 @@ test("Retry storage download feeds the same remote adapter and complete file met
     const downloaded = await download({ id: "safe-job", payload: request });
     try {
       const f = fixture();
-      const page = { context: () => ({ request: f.request }), waitForURL: async () => {}, url: () => `https://www.mediref.com.au/compose/${draftId}` } as unknown as Page;
+      const page = { context: () => ({ request: f.request }), waitForURL: async () => {}, url: () => `https://mediref.com.au/compose/${draftId}` } as unknown as Page;
       const result = await prepareRemoteDraftWithBrowser(page, request.patient, downloaded.files.map((a: { localPath: string }) => a.localPath), async () => {});
       assert.equal(result.attachmentCount, count);
       assert.equal(f.calls.filter(c => c.url.endsWith("getUploadParameters")).length, count);
@@ -321,7 +321,7 @@ for (const mode of ["delayed", "missing", "wrong_key", "wrong_draft", "no_files"
   f.request.get = async (url, options) => {
     // The location lookup happens before any save; only persistence reads are scripted here.
     if (!f.calls.some(c => c.url.endsWith("saveDraft"))) return locationRead(url, options);
-    reads++; assert.equal(String(url),`https://www.mediref.com.au/compose/${draftId}/__data.json`);
+    reads++; assert.equal(String(url),`https://mediref.com.au/compose/${draftId}/__data.json`);
     assert.equal(options?.maxRedirects,0); assert.ok((options?.timeout ?? 0) <= 5000);
     if(mode === "timeout") return new Promise(()=>{});
     const saved = f.calls.filter(c=>c.url.endsWith("saveDraft")).at(-1)!.data as {files:Array<Record<string,unknown>>};

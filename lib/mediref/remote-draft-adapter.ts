@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { APIRequestContext, APIResponse, Page } from "playwright";
 
-const origin = "https://www.mediref.com.au";
+const origin = "https://mediref.com.au";
 const saveRoute = "/_app/remote/fd8vn1/saveDraft";
 const uploadRoute = "/_app/remote/1wqh9sd/getUploadParameters";
 const timeout = 30_000;
