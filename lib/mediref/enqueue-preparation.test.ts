@@ -43,16 +43,23 @@ for (const scenario of ['not_requested','cached','live','null_chart','read_307',
     const begin = source.indexOf('        let periodontalChartStaged = false;');
     const end = source.indexOf('        signal.throwIfAborted();', begin);
     const code = ts.transpileModule(source.slice(begin,end)+'\nreturn {periodontalChartStaged, attachments};', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
-    let reads=0;
+    let reads=0;const perioUpdates:any[]=[];
     const values: Record<string,unknown>={attachPeriodontalChart:scenario!=='not_requested',currentWorkflowExecution:()=>({intentId:'intent'}),
       requestedPraktikaPatientId:scenario==='missing_patient'?'':'123',draft:{},draftId:'draft',patientName:'Fixture',actor:{},
-      nowMs:()=>0,logStep:()=>{},updatePerioStatus:async()=>{},stagedPaths:[],attachments:[],diagnostics:{},
+      NO_PERIODONTAL_CHART_FOUND:'Periodontal chart was requested, but no periodontal chart was found.',
+      nowMs:()=>0,logStep:()=>{},updatePerioStatus:async(u:unknown)=>{perioUpdates.push(u);},stagedPaths:[],attachments:[],diagnostics:{},
       generatePeriodontalChartPdf:async(options:any)=>{reads++;assert.equal(options.freshness,'prefer_cached');
         if(scenario==='read_307')throw new Error('unavailable');return scenario==='null_chart'?null:{buffer:Buffer.from('fixture'),fileName:'fixture.pdf'};},
       stagePdf:async()=>({storagePath:'fixture',fileName:'fixture.pdf'})};
     const run=new Function(...Object.keys(values),`return (async()=>{${code}})();`);
     const result=run(...Object.values(values));
-    if(['null_chart','read_307','missing_patient'].includes(scenario))await assert.rejects(result,/temporarily unavailable/);
+    if(['read_307','missing_patient'].includes(scenario))await assert.rejects(result,/temporarily unavailable/);
+    else if(scenario==='null_chart'){
+      // Praktika answered and the patient has no chart: continue with the letter only and record the skip.
+      const prepared=await result;assert.equal(prepared.periodontalChartStaged,false);assert.equal(prepared.attachments.length,0);
+      assert.deepEqual(perioUpdates.at(-1),{draftId:'draft',attachedAt:null,attachmentName:null,
+        error:'Periodontal chart was requested, but no periodontal chart was found.',chartStatus:'skipped'});
+    }
     else {const prepared=await result;assert.equal(prepared.periodontalChartStaged,scenario!=='not_requested');assert.equal(prepared.attachments.length,scenario==='not_requested'?0:1);}
     if(scenario==='not_requested'||scenario==='missing_patient')assert.equal(reads,0);
   });

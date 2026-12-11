@@ -3,6 +3,7 @@ import { assertMedirefNotAcknowledged, MedirefAcknowledgementError } from '@/lib
 import { POST as generateLetterPdf } from "../generate-pdf/route";
 import { sensitiveApiAccess } from "@/lib/auth";
 import { currentWorkflowExecution } from "@/lib/report-writing/workflow-execution-context";
+import { NO_PERIODONTAL_CHART_FOUND } from "@/lib/report-writing/resolved-workflow";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createSendMedirefLetterJob } from "@/lib/mediref/helper-job-client";
@@ -250,10 +251,12 @@ async function updatePerioStatus(params: {
   attachedAt?: string | null;
   attachmentName?: string | null;
   error?: string | null;
+  chartStatus?: "skipped";
 }) {
   const { error } = await supabase
     .from("report_drafts")
     .update({
+      ...(params.chartStatus ? { workflow_periodontal_chart_status: params.chartStatus } : {}),
       periodontal_chart_attached_at: params.attachedAt || null,
       periodontal_chart_attachment_name:
         params.attachmentName || null,
@@ -621,6 +624,8 @@ async function execute(req: Request) {
 
         diagnostics.setStage("periodontal_preparation");
         let periodontalChartStaged = false;
+        // Set only when Praktika was read and the patient has no chart.
+        let periodontalChartConfirmedAbsent = false;
 
         let periodontalChartAttachmentName:
           | string
@@ -690,14 +695,16 @@ async function execute(req: Request) {
                   error: null,
                 });
               } else {
-                periodontalChartError =
-                  "Periodontal chart was requested, but no periodontal chart was found.";
+                periodontalChartError = NO_PERIODONTAL_CHART_FOUND;
+                periodontalChartConfirmedAbsent = true;
 
                 await updatePerioStatus({
                   draftId,
                   attachedAt: null,
                   attachmentName: null,
                   error: periodontalChartError,
+                  // Queued workflows continue with the letter only and record the skip.
+                  ...(currentWorkflowExecution() ? { chartStatus: "skipped" as const } : {}),
                 });
               }
             } catch (error) {
@@ -732,7 +739,7 @@ async function execute(req: Request) {
         }
 
 
-        if (currentWorkflowExecution() && attachPeriodontalChart && !periodontalChartStaged) {
+        if (currentWorkflowExecution() && attachPeriodontalChart && !periodontalChartStaged && !periodontalChartConfirmedAbsent) {
           throw new Error("Periodontal chart is temporarily unavailable.");
         }
         signal.throwIfAborted();

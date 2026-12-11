@@ -8,6 +8,7 @@ import { isConfirmedPraktikaIcon } from './praktika-icon-result';
 import { isConfirmedPraktikaUpload } from './praktika-upload-result';
 import { historicalWorkflowAssociation, type HistoricalEvidence } from './historical-workflow-evidence';
 
+export const NO_PERIODONTAL_CHART_FOUND = 'Periodontal chart was requested, but no periodontal chart was found.';
 export const WORKFLOW_STALE_MS = 30 * 60_000;
 export const staleWorkflowMessage = 'Workflow has not progressed. Review the unfinished workflow steps.';
 export type BranchState = 'completed' | 'skipped' | 'failed' | 'active' | 'unknown';
@@ -135,7 +136,13 @@ function resolveAutomatedWorkflow(d: WorkflowDraft, e: WorkflowEvidence, now = D
   // Preserve its error as audit data; this proves a permitted skip, not attachment.
   if (legacy && branches.praktika === 'completed' && terminal(branches.icon) && branches.mediref === 'completed'
     && d.workflow_periodontal_chart_status === 'skipped'
-    && d.periodontal_chart_attachment_error === 'Periodontal chart was requested, but no periodontal chart was found.'
+    && d.periodontal_chart_attachment_error === NO_PERIODONTAL_CHART_FOUND
+    && !d.periodontal_chart_attached_at && !d.periodontal_chart_attachment_name)
+    branches.periodontal = 'skipped';
+  // A queued workflow whose live Praktika read confirmed the patient has no chart
+  // continued with the letter only. Read failures never reach this state.
+  if (parentValid && options.attachPeriodontalChart === true && d.workflow_periodontal_chart_status === 'skipped'
+    && d.periodontal_chart_attachment_error === NO_PERIODONTAL_CHART_FOUND
     && !d.periodontal_chart_attached_at && !d.periodontal_chart_attachment_name)
     branches.periodontal = 'skipped';
   // A contradictory active attempt must never be hidden behind an older success/manual audit.
