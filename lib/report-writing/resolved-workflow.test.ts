@@ -184,9 +184,8 @@ test('Sapphiroula legacy unavailable-chart skip completes without changing audit
   assert.equal(JSON.stringify(f),before);assert.equal(f.d.periodontal_chart_attached_at,null);
   assert.equal(f.d.periodontal_chart_attachment_error,'Periodontal chart was requested, but no periodontal chart was found.');
 });
-for(const defect of ['modern_required','transport','generation','malformed','not_completed','failed_upload','failed_icon','failed_mediref','replacement','missing_child','attachment'])test(`legacy chart exception excludes ${defect}`,()=>{
+for(const defect of ['transport','generation','malformed','not_completed','failed_upload','failed_icon','failed_mediref','replacement','missing_child','attachment'])test(`legacy chart exception excludes ${defect}`,()=>{
   const f=legacyUnavailableChart();
-  if(defect==='modern_required'){f.e.parent=f.parent;f.parent.request!.options={attachPeriodontalChart:true};f.upload.request!.continuationId=f.parent.id;}
   if(defect==='transport')f.d.periodontal_chart_attachment_error='Praktika read is temporarily unavailable.';
   if(defect==='generation')f.d.periodontal_chart_attachment_error='Failed to generate periodontal chart.';
   if(defect==='malformed')f.d.periodontal_chart_attachment_error='Invalid chart data.';
@@ -198,6 +197,26 @@ for(const defect of ['modern_required','transport','generation','malformed','not
   if(defect==='missing_child')f.e.uploads=[];
   if(defect==='attachment')f.d.periodontal_chart_attachment_name='unexpected-chart.pdf';
   assert.equal(appears(f),true);assert.notEqual(resolved(f).branches.periodontal,'skipped');
+});
+
+function modernNoChart() {
+  const f=completed();
+  f.parent.request!.options={...(f.parent.request!.options as object||{}),attachPeriodontalChart:true};
+  f.d.workflow_periodontal_chart_status='skipped';f.d.periodontal_chart_attached_at=null;f.d.periodontal_chart_attachment_name=null;
+  f.d.periodontal_chart_attachment_error='Periodontal chart was requested, but no periodontal chart was found.';
+  return f;
+}
+test('queued workflow completes when Praktika confirmed no periodontal chart exists',()=>{
+  const base=completed();assert.equal(resolved(base).status,'completed');
+  const f=modernNoChart();const r=resolved(f);
+  assert.equal(r.branches.periodontal,'skipped');assert.equal(r.status,'completed');assert.equal(appears(f),false);
+});
+for(const defect of ['transport','not_skipped','attachment'])test(`queued no-chart skip excludes ${defect}`,()=>{
+  const f=modernNoChart();
+  if(defect==='transport')f.d.periodontal_chart_attachment_error='Praktika read is temporarily unavailable.';
+  if(defect==='not_skipped')f.d.workflow_periodontal_chart_status='pending';
+  if(defect==='attachment')f.d.periodontal_chart_attachment_name='unexpected-chart.pdf';
+  assert.notEqual(resolved(f).branches.periodontal,'skipped');assert.equal(appears(f),true);
 });
 
 function noJobAcknowledgement(f:ReturnType<typeof fixture>) {
