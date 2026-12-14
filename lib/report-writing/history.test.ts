@@ -8,6 +8,7 @@ import { toDraftListItem } from './draft-contract';
 import { readDraftList, readDocumentAvailability, parseDraftPageQuery, readDraftPage, readDraftCounts } from './draft-list-reader';
 import { projectWorkflowRecovery, staleWorkflowStatus } from './workflow-recovery';
 import { continuationIntentId } from './workflow-continuation-token';
+import { applySentFilings, confirmedSentFilings, fileSentLetters, readSentFilings } from './sent-filing';
 const source = readFileSync('app/api/report-writing/get-drafts/route.ts','utf8');
 const ast = ts.createSourceFile('route.ts',source,ts.ScriptTarget.Latest,true);
 const fn = ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='GET')!;
@@ -15,16 +16,16 @@ const code = ts.transpileModule(fn.getText(ast).replace('export ',''),{compilerO
 async function run(mode: string, query = '?providerId=all') {
   const drafts = ['waiting_for_authentication','pending','running','completed','failed'].map((state,i)=>({id:`draft-${i}`,created_at:`2026-11-0${5-i}T00:00:00.000Z`,workflow_status:state==='failed'?'failed':'running',workflow_praktika_upload_status:state,workflow_mediref_status:i===0?'completed':'pending',workflow_icon_update_status:'pending'}));
   const db = {from(table:string){
-    const q:any={select:()=>q,is:()=>q,eq:()=>q,in:()=>q,or:()=>q,gte:()=>q,lt:()=>q,returns:()=>q,range:()=>q,order:()=>q,abortSignal:()=>q,
+    const q:any={select:()=>q,upsert:()=>q,is:()=>q,eq:()=>q,in:()=>q,or:()=>q,gte:()=>q,lt:()=>q,returns:()=>q,range:()=>q,order:()=>q,abortSignal:()=>q,
       then(resolve:(v:unknown)=>void,reject:(v:unknown)=>void){
         if(mode==='throw'&&table==='praktika_helper_jobs')return Promise.reject(new Error('SECRET')).then(resolve,reject);
         const error=(table==='report_drafts'&&mode==='base_error')||(table==='praktika_helper_jobs'&&mode==='lookup_error');
-        const data=table==='report_drafts'?drafts:[{id:continuationIntentId('draft-1'),status:'failed',response:{}},
+        const data=table==='report_draft_sent_filings'?[]:table==='report_drafts'?drafts:[{id:continuationIntentId('draft-1'),status:'failed',response:{}},
           ...(mode==='one_bad'?[{id:continuationIntentId('draft-0'),status:'waiting',response:'SECRET'}]:[])];
         return Promise.resolve({data,error:error?{message:'SECRET_DATABASE_ERROR'}:null}).then(resolve,reject);
       }};return q;
   }};
-  const route=runInNewContext(code+'\nGET',{readInflight:createDraftListInflight(),sensitiveApiAccess:async()=>null,supabase:db,readDraftList,readDocumentAvailability,parseDraftPageQuery,readDraftPage,readDraftCounts,toDraftListItem,projectWorkflowRecovery,staleWorkflowStatus,URL,Promise,NextResponse:{json:Response.json}});
+  const route=runInNewContext(code+'\nGET',{readInflight:createDraftListInflight(),sensitiveApiAccess:async()=>null,supabase:db,readDraftList,readDocumentAvailability,parseDraftPageQuery,readDraftPage,readDraftCounts,toDraftListItem,projectWorkflowRecovery,staleWorkflowStatus,applySentFilings,confirmedSentFilings,fileSentLetters,readSentFilings,URL,Promise,NextResponse:{json:Response.json}});
   const response=await route(new Request(`https://fixture.invalid/api/report-writing/get-drafts${query}`));
   return {response,body:await response.json(),drafts};
 }
