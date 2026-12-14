@@ -1,6 +1,7 @@
 import { createDraftListInflight } from '@/lib/report-writing/draft-list-inflight';
 import { readDraftList, readDocumentAvailability, parseDraftPageQuery, readDraftPage, readDraftCounts } from '@/lib/report-writing/draft-list-reader';
 import { toDraftListItem } from '@/lib/report-writing/draft-contract';
+import { applySentFilings, confirmedSentFilings, fileSentLetters, readSentFilings } from '@/lib/report-writing/sent-filing';
 import { sensitiveApiAccess } from "@/lib/auth";
 import { projectWorkflowRecovery, staleWorkflowStatus } from "@/lib/report-writing/workflow-recovery"
 import { NextResponse } from "next/server"
@@ -45,10 +46,15 @@ export async function GET(req: Request) {
       const [durableDrafts, availability] = await Promise.all([
         readDraftList(supabase, providerId), readDocumentAvailability(supabase, providerId),
       ])
+      // Letters already confirmed as fully sent are filed and not re-checked.
+      const { filed, open } = applySentFilings(durableDrafts, await readSentFilings(supabase, durableDrafts.map((draft) => draft.id)))
       // Auxiliary status enrichment must never discard successfully loaded History.
-      let recovered = durableDrafts
-      try { recovered = await projectWorkflowRecovery(supabase, durableDrafts) }
-      catch { recovered = durableDrafts.map(staleWorkflowStatus) }
+      let checked = open
+      try { checked = await projectWorkflowRecovery(supabase, open) }
+      catch { checked = open.map(staleWorkflowStatus) }
+      await fileSentLetters(supabase, confirmedSentFilings(open, checked))
+      const checkedById = new Map(checked.map((draft) => [draft.id, draft]))
+      const recovered = durableDrafts.map((draft) => filed.get(draft.id) || checkedById.get(draft.id) || draft)
       return recovered.map((draft) => {
         const state = availability.get(String(draft.id))
         return toDraftListItem(draft, state && state.revision === draft.updated_at ? state.available : null)
