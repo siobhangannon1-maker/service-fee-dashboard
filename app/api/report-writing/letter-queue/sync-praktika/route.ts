@@ -8,6 +8,7 @@ import {
   type PraktikaSessionMode,
 } from "@/lib/praktika/hybrid-session-store";
 import { praktikaHelperPost } from "@/lib/praktika/helper-job-client";
+import { brisbaneAppointmentDate } from "@/lib/report-writing/appointment-date";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -336,7 +337,7 @@ async function enqueueHydrationJobs(queueRows: any[], practiceId: string) {
       const appointmentId =
         clean(row.appointment_id) || clean(raw.iAppointmentId);
       const appointmentDate =
-        clean(row.appointment_time).slice(0, 10) ||
+        brisbaneAppointmentDate(row.appointment_time) ||
         clean(raw.dtAppointment).slice(0, 10) ||
         clean(raw.vchAppDate).slice(0, 10);
 

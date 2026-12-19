@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { canGenerateFromClinicalNotes, loadInitialClinicalNotes } from './initial-clinical-notes';
+import { brisbaneAppointmentDate } from './appointment-date';
 
 const scope = { providerId: 'provider', queueId: 'queue', isCurrent: () => true };
 const cache = (text: string): typeof fetch => async () => Response.json({ success: true, ...scope, clinicalNotes: text });
@@ -73,7 +74,7 @@ function fixture() {
   };
   const globals: Values = { ...refs, fetch: request, canGenerateFromClinicalNotes,
     loadInitialClinicalNotes: (options: Parameters<typeof loadInitialClinicalNotes>[0]) => loadInitialClinicalNotes({ ...options, request }),
-    cleanString: (v: unknown) => String(v ?? '').trim(), cleanClinicalNoteText: (v: unknown) => String(v ?? '').trim(),
+    brisbaneAppointmentDate, cleanString: (v: unknown) => String(v ?? '').trim(), cleanClinicalNoteText: (v: unknown) => String(v ?? '').trim(),
     inferReportTypeFromQueueItem: () => 'consultation_report', getQueueAppointmentNotes: () => 'Appointment metadata must not generate',
     getQueueReferrerName: () => 'Synthetic referrer', getQueueReferrerAddress: () => 'Synthetic address', asPlainObject: (v: unknown) => v || {},
     autoFillReferrerFromLatestPraktikaReferral: async () => {}, classifyReportTypeWithAi: async () => 'consultation_report',

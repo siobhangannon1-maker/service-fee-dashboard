@@ -32,6 +32,14 @@ function isoDateOnly(value: unknown) {
   return "";
 }
 
+function shiftIsoDate(value: string, days: number) {
+  const iso = isoDateOnly(value);
+  if (!iso) return "";
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function auDateFromIso(value: string) {
   const iso = isoDateOnly(value);
   const [year, month, day] = iso.split("-");
@@ -241,16 +249,26 @@ export async function POST(req: Request) {
     const parsed = await fetchClinicalNotesFromPraktika({ patientId, practiceId, mode });
     const notes = extractClinicalNotes(parsed).filter((note) => !note.deleted);
 
-    const matchingNotes = notes.filter((note) =>
-      noteMatchesAppointment(note, appointmentId) ||
-      noteMatchesDate(note, appointmentDate),
-    );
-
-    const text = matchingNotes
+    const usableText = (matched: ClinicalNote[]) => matched
       .map((note) => getClinicalNoteText(note))
       .filter(Boolean)
       .filter((noteText) => !looksLikeAppointmentOnlyText(noteText))
       .join("\n\n---\n\n");
+
+    let matchingNotes = notes.filter((note) =>
+      noteMatchesAppointment(note, appointmentId) ||
+      noteMatchesDate(note, appointmentDate),
+    );
+    let text = usableText(matchingNotes);
+
+    // Some providers write the note the day after (or before) the visit, without
+    // linking it to the appointment. Use those only when nothing usable matches the
+    // day itself: the same one-day window the background hydration job allows.
+    if (!text) {
+      matchingNotes = notes.filter((note) => [-1, 1].some((days) =>
+        noteMatchesDate(note, shiftIsoDate(appointmentDate, days))));
+      text = usableText(matchingNotes);
+    }
 
     return NextResponse.json({
       success: true,

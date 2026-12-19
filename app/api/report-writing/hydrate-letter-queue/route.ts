@@ -2,6 +2,7 @@ import { sensitiveApiAccess } from "@/lib/auth";
 import { authorizePraktikaSession, PraktikaSessionAuthorizationError } from "@/lib/praktika/session-authorization";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { brisbaneAppointmentDate } from "@/lib/report-writing/appointment-date";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -186,7 +187,7 @@ export async function POST(req: Request) {
             practiceId,
             appointmentId: clean(row.appointment_id) || clean(raw.iAppointmentId),
             appointmentDate:
-              isoDateOnly(row.appointment_time) ||
+              brisbaneAppointmentDate(row.appointment_time) ||
               isoDateOnly(raw.dtAppointment) ||
               isoDateOnly(raw.vchAppDate),
           },
