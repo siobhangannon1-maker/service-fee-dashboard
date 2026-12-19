@@ -90,14 +90,16 @@ export async function POST(req: Request) {
       latestReferral,
     } = body;
 
-    if (!queueId || !status) {
+    if (!queueId) {
       return NextResponse.json(
-        { success: false, error: "Missing queueId or status." },
+        { success: false, error: "Missing queueId." },
         { status: 400 },
       );
     }
 
-    if (!ALLOWED_STATUSES.has(status)) {
+    // The Typist saves loaded clinical notes and auto-filled referrers without a
+    // status; those calls only cache data and must leave the queue status alone.
+    if (status !== undefined && !ALLOWED_STATUSES.has(status)) {
       return NextResponse.json(
         { success: false, error: "Invalid queue status." },
         { status: 400 },
@@ -120,9 +122,12 @@ export async function POST(req: Request) {
     const rawJson = asObject(existing?.raw_json);
 
     const updatePayload: Record<string, unknown> = {
-      status,
       updated_at: new Date().toISOString(),
     };
+
+    if (status !== undefined) {
+      updatePayload.status = status;
+    }
 
     if (reportDraftId) {
       updatePayload.report_draft_id = reportDraftId;
