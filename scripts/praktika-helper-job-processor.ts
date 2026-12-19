@@ -3,6 +3,7 @@ import { classifyPraktikaRedirect, praktikaUploadResponseDiagnostic } from "../l
 import { praktikaJobEligibility } from "../lib/praktika/job-eligibility";
 import { PraktikaReadFailure, type PraktikaReadFailureCategory, allowedPraktikaRead, validatePraktikaRead, PERIO_READ_FIELDS, verifiedReadOperation, PRAKTIKA_RETRIEVAL_JOB_TYPES } from "../lib/praktika/read-operations";
 import { isConfirmedPraktikaUpload } from "../lib/report-writing/praktika-upload-result";
+import { brisbaneAppointmentDate } from "../lib/report-writing/appointment-date";
 import { PraktikaHelperUnavailable } from "../lib/praktika/helper-lease";
 import { PraktikaOwnershipLost, type PraktikaJobOwnership } from "../lib/praktika/helper-lease";
 import { nextPraktikaRequestId, praktikaIconFailure, praktikaIconFailureMessage, praktikaSessionId, redactPraktikaSessionId, withPraktikaRequestId, type PraktikaIconFailure } from "../lib/praktika/icon-write";
@@ -1168,7 +1169,9 @@ function getClinicalNoteDateCandidates(note: ClinicalNote) {
   return Array.from(
     new Set(
       values
-        .map((value) => asBrisbaneDateIso(value))
+        // Praktika note dates are already Brisbane local time (no zone), so
+        // they must not be converted again on a UTC server.
+        .map((value) => brisbaneAppointmentDate(value) || asBrisbaneDateIso(value))
         .filter(Boolean),
     ),
   );

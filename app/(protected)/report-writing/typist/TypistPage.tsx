@@ -24,6 +24,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import { requestMedirefEnqueue } from "@/lib/mediref/enqueue-transition";
 import { runCompleteWorkflowIconStep } from "@/lib/report-writing/complete-workflow";
+import { brisbaneAppointmentDate } from "@/lib/report-writing/appointment-date";
 import ReferrerSearchBox from "@/components/report-writing/ReferrerSearchBox";
 import DraftImagePanel from "@/components/report-writing/DraftImagePanel";
 import TypistProviderSmsBox from "@/components/report-writing/TypistProviderSmsBox";
@@ -3650,7 +3651,7 @@ export default function TypistPage() {
     setPdfCcText("");
     setPdfFontSize(DEFAULT_PDF_BODY_FONT_SIZE);
     setPdfLetterDate(
-      item.appointment_time?.slice(0, 10) ||
+      brisbaneAppointmentDate(item.appointment_time) ||
         new Date().toISOString().slice(0, 10),
     );
     setPraktikaCandidates([]);
@@ -3686,7 +3687,7 @@ export default function TypistPage() {
     setAutoGenerateStatus("loading_notes");
     const raw = item.raw_json || {};
     const patientId = cleanString(item.praktika_patient_id);
-    const appointmentDate = item.appointment_time?.slice(0, 10) || "";
+    const appointmentDate = brisbaneAppointmentDate(item.appointment_time);
     const appointmentId = item.appointment_id || cleanString(raw.iAppointmentId || raw.appointment_id) || null;
     try {
       const result = await loadInitialClinicalNotes({ providerId, queueId: item.id, isCurrent,
